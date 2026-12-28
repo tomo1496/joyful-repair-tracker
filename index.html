@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>JOYFUL REPAIR TRACKER</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="リペア進捗">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="claude:search" content="内装リペア現場の進捗管理アプリ。施工番号をタップか入力で完了にし、進捗率・予定との差・終了見込みを確認できる。">
+<style>
+:root{color-scheme:light;--bg:#eef4f1;--card:#fff;--ink:#10231c;--sub:#566b63;--line:#cfddd7;--em:#047857;--ok:#059669;--warn:#d97706;--bad:#dc2626;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0c1713;--card:#14241e;--ink:#eaf5f0;--sub:#9db5ab;--line:#2b443a;--em:#34d399;--ok:#34d399;--warn:#fbbf24;--bad:#f87171}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Hiragino Sans",sans-serif;padding:12px 12px 130px;max-width:520px;margin:auto;font-variant-numeric:tabular-nums}
+button,input{font:inherit;color:inherit;touch-action:manipulation}
+button{min-height:48px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 14px;font-weight:700}
+input{width:100%;min-width:0;height:48px;border:2px solid var(--line);border-radius:10px;background:var(--card);padding:0 10px;font-size:18px}
+.pri{background:#047857;border-color:#047857;color:#fff}
+header,.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+section{background:var(--card);border-radius:14px;padding:14px;margin-top:10px}
+#ring{--p:0;--c:var(--ok);width:132px;aspect-ratio:1;flex:none;border-radius:50%;background:conic-gradient(var(--c) calc(var(--p)*1%),var(--line) 0);display:grid;place-content:center;text-align:center;position:relative;isolation:isolate}
+#ring::before{content:"";position:absolute;inset:13px;border-radius:50%;background:var(--card);z-index:-1}
+.big{font-size:40px;font-weight:800;line-height:1.1}
+.sub{color:var(--sub);font-size:13px}
+#status{font-size:20px;font-weight:800;text-align:center;margin-top:10px;border:2px solid;border-radius:10px;padding:4px}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+dd{font-size:20px;font-weight:700}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px}
+.tabs button{padding:0;font-size:14px}.tabs .on{border:3px solid var(--em)}
+#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+#grid button{min-height:58px;padding:0;font-size:20px;line-height:1.1}
+#grid .done{background:#047857;border-color:#047857;color:#fff}
+li{list-style:none;display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)}
+#bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:2px solid var(--em);padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px))}
+#bar .row{max-width:496px;margin:auto}
+#bar .pri{flex:none;width:42%;min-height:60px;font-size:20px}#undo{flex:none;min-height:60px}#num{height:60px;text-align:center;font-size:24px}
+#toast{position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top,0px));background:var(--ink);color:var(--bg);padding:12px;border-radius:10px;text-align:center;font-weight:700;z-index:5}
+[hidden]{display:none!important}
+dialog{margin:auto;width:min(94vw,440px);max-height:88dvh;border:0;border-radius:14px;padding:16px;background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#0008}
+label{display:block;margin-top:10px;font-size:14px;color:var(--sub)}
+dialog .row>*{flex:1}
+textarea{width:100%;height:100px;font-size:16px;background:var(--bg);color:var(--ink)}
+footer{text-align:center;margin-top:18px}
+</style></head><body>
+<header><div><b id="title"></b><div class="sub" id="clock"></div></div><button id="openSet">設定</button></header>
+<div class="sub" id="saved" role="status"></div>
+<div id="warn" role="alert" hidden style="background:#b91c1c;color:#fff;border-radius:10px;padding:10px;font-weight:700;margin-top:8px"></div>
+<div class="sub" id="hint" hidden>Safariの共有ボタン →「ホーム画面に追加」して、そのアイコンから使ってください。Safariとホーム画面版のデータは別々です。</div>
+<section>
+<div class="row"><div id="ring"><div><div class="big" id="cnt"></div><div class="sub" id="pct"></div></div></div>
+<div style="text-align:right"><div class="sub" id="fLabel">終了見込み</div><div class="big" id="fin"></div><div class="sub" id="finSub"></div></div></div>
+<div id="status"></div>
+<dl><div><dt class="sub">残り</dt><dd id="rem"></dd></div><div><dt class="sub">今の目標</dt><dd id="tgt"></dd></div>
+<div><dt class="sub">現在のペース</dt><dd id="avg"></dd></div><div><dt class="sub">必要なペース</dt><dd id="need"></dd></div></dl>
+</section>
+<section>
+<div class="tabs" id="tabs"><button data-f="all">すべて</button><button data-f="todo">未施工</button><button data-f="done">施工完了</button></div>
+<div id="grid"></div>
+<button id="copy" style="width:100%;margin-top:10px">未施工番号をコピー</button>
+</section>
+<section><b>時間ごとの目標</b><ul id="sched"></ul></section>
+<section><div class="row"><button id="backup" style="flex:1">バックアップ</button><button id="restore" style="flex:1">復元</button></div></section>
+<section><button id="reset" style="width:100%">新しい現場を始める</button></section>
+<footer class="sub">JOYFUL REPAIR TRACKER<br>Version 1.1<br><br>Produced by TOMO<br>Planning &amp; Review : ChatGPT<br>Design &amp; Development : Claude<br>© 2026 JOYFUL LAB</footer>
+<div id="bar"><div class="row"><button id="undo">1箇所<br>戻す</button><input id="num" inputmode="numeric" pattern="[0-9]*" placeholder="番号" aria-label="施工番号"><button class="pri" id="add">完了</button></div></div>
+<div id="toast" hidden role="status"></div>
+<dialog id="set"><b>現場の設定</b>
+<label>現場名（任意）<input id="sName"></label>
+<label>作業日<input type="date" id="sDate"></label>
+<label>総施工箇所数<input id="sTotal" inputmode="numeric"></label>
+<div class="row"><label>開始<input type="time" id="sStart"></label><label>終了予定<input type="time" id="sEnd"></label></div>
+<div class="row"><label>休憩開始<input type="time" id="sBreak"></label><label>休憩（分）<input id="sLen" inputmode="numeric"></label></div>
+<label>途中から使う場合：まとめて完了（任意）</label>
+<div class="row"><input id="sFrom" inputmode="numeric" placeholder="何番から"><input id="sTo" inputmode="numeric" placeholder="何番まで"></div>
+<p id="err" style="color:var(--bad)"></p>
+<div class="row" style="margin-top:12px"><button id="cancel">閉じる</button><button class="pri" id="save">保存する</button></div></dialog>
+<dialog id="ask"><p id="msg" style="white-space:pre-line"></p><textarea id="text" readonly hidden></textarea>
+<div class="row" style="margin-top:14px"><button id="no">やめる</button><button class="pri" id="yes">OK</button></div></dialog>
+<script>
+/*calc*/
+function worked(s,t){if(t<=s.start)return 0;const o=Math.max(0,Math.min(t,s.brk+s.len)-Math.max(s.start,s.brk));return t-s.start-o}
+function target(s,t){return Math.min(s.total,Math.ceil(worked(s,Math.min(t,s.end))/worked(s,s.end)*s.total-1e-9))}
+function calc(s,now,done){const W=worked(s,now),P=worked(s,s.end),rem=s.total-done,tgt=target(s,now);
+ const avg=done&&W>0?W/done:null;let fin=null;
+ if(avg&&rem){const R=avg*rem,b=s.brk,e=b+s.len;
+  if(s.len&&now<e&&now+R>b)fin=now<b?now+R+s.len:e+R;else fin=now+R}
+ const left=P-W;return{W,P,rem,tgt,avg,fin,diff:done-tgt,need:rem&&left>0?left/rem:null,pct:done/s.total*100}}
+/*end*/
+const $=id=>document.getElementById(id),KEY='joyful-repair-v1';
+let S=null,filter='all';
+const valid=o=>!!o&&Number.isInteger(o.total)&&o.total>=1&&o.total<=999&&['start','end','brk','len','base'].every(k=>Number.isFinite(o[k]))&&!!o.done&&typeof o.done==='object'&&Object.entries(o.done).every(([k,v])=>+k>=1&&+k<=o.total&&Number.isFinite(v));
+const warn=m=>{$('warn').textContent=m;$('warn').hidden=!m};
+const stamp=()=>{const d=S&&S.savedAt&&new Date(S.savedAt);$('saved').textContent=d?`✅ 自動保存済み　${d.getMonth()+1}/${d.getDate()} ${d.toLocaleTimeString('ja-JP')}`:''};
+function load(){let raw=null;
+ try{raw=localStorage.getItem(KEY);if(!raw)return null;const o=JSON.parse(raw);if(valid(o))return o;throw 0}
+ catch(e){try{if(raw)localStorage.setItem(KEY+'-broken',raw)}catch(x){}warn('⚠️ 保存データを読み込めません。バックアップから復元してください');return null}}
+const save=()=>{const prev=S.savedAt;S.savedAt=Date.now();
+ try{const j=JSON.stringify(S);localStorage.setItem(KEY,j);if(localStorage.getItem(KEY)!==j)throw 0;warn('');stamp()}
+ catch(e){S.savedAt=prev;$('saved').textContent='';warn('⚠️ 保存できていません。閉じると消えます。「バックアップ」で控えを取ってください')}};
+const nowMin=()=>(Date.now()-S.base)/60000;
+const hm=m=>{const d=new Date(S.base+Math.floor(m+1e-6)*60000);return d.getHours()+':'+String(d.getMinutes()).padStart(2,'0')};
+const dur=m=>{m=Math.round(m);return Math.floor(m/60)+'時間'+m%60+'分'};
+const count=()=>Object.keys(S.done).length;
+let tt;function toast(m){$('toast').textContent=m;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,2500)}
+function ask(msg,ok,text,edit){$('text').readOnly=!edit;$('msg').textContent=msg;$('text').hidden=!(text||edit);$('text').value=text||'';$('no').hidden=!ok;$('yes').onclick=()=>{$('ask').close();ok&&ok()};$('ask').showModal()}
+$('no').onclick=()=>$('ask').close();
+function changed(){
+ if(count()===S.total){S.rec=S.rec||{at:Math.max(...Object.values(S.done))}}else delete S.rec;
+ save();grid();tick()}
+function complete(n){
+ if(!S)return openSet();
+ if(!Number.isInteger(n)||n<1||n>S.total)return toast('1〜'+S.total+'の番号を入れてください');
+ if(S.done[n])return toast(n+'番は登録済みです');
+ S.done[n]=Date.now();changed();toast('✓ '+n+'番 完了')}
+function remove(n){delete S.done[n];changed();toast(n+'番を未施工に戻しました')}
+function grid(){
+ [...$('tabs').children].forEach(b=>b.classList.toggle('on',b.dataset.f===filter));
+ let h='';if(S)for(let n=1;n<=S.total;n++){const d=!!S.done[n];if(filter==='all'||(filter==='done')===d)h+=`<button data-n="${n}" class="${d?'done':''}" aria-pressed="${d}">${n}${d?'<br>✓':''}</button>`}
+ $('grid').innerHTML=h||'<p class="sub" style="grid-column:1/-1">該当する番号はありません</p>';
+ let l='';if(S){const pts=[];for(let t=S.start+60;t<S.end;t+=60)pts.push(t);pts.push(S.end);
+  l=pts.map(t=>{const g=target(S,t);return`<li><span>${hm(t)}</span><span>${g}箇所 ${count()>=g?'✅':'　'}</span></li>`}).join('')}
+ $('sched').innerHTML=l}
+function tick(){
+ const d=new Date();$('clock').textContent='現在 '+d.toLocaleTimeString('ja-JP');
+ if(!S){$('title').textContent='JOYFUL REPAIR TRACKER';$('cnt').textContent='0';$('status').textContent='「設定」から現場を登録';return}
+ const now=nowMin(),n=count(),all=n===S.total,end=all?(S.rec.at-S.base)/60000:now,r=calc(S,end,n);
+ $('title').textContent=(S.name||'JOYFUL REPAIR TRACKER')+'（'+new Date(S.base).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'})+'）';
+ $('cnt').textContent=n;$('pct').textContent=`/ ${S.total}　${r.pct.toFixed(1)}%`;
+ $('rem').textContent=r.rem+'箇所';$('tgt').textContent=r.tgt+'箇所';
+ $('avg').textContent=r.avg?r.avg.toFixed(1)+'分/箇所':'―';
+ $('need').textContent=r.need?r.need.toFixed(1)+'分/箇所':'―';
+ $('fLabel').textContent=all?'終了実績':'終了見込み';
+ $('fin').textContent=all?hm(end):r.fin!=null?hm(r.fin):'--:--';
+ if(r.fin!=null&&r.fin>=1440)$('fin').textContent='翌'+hm(r.fin);
+ let sub='予定 '+hm(S.end),st,c='ok',big=Math.max(5,Math.ceil(S.total*.1));
+ if(all){sub='作業時間 '+dur(r.W);st='🎉 全箇所完了'+(end>S.end?'（予定超過）':'')}
+ else if(now<S.start){st='開始前（'+hm(S.start)+'から）'}
+ else{
+  if(now>=S.end){st='予定時刻超過　残り'+r.rem+'箇所';c='bad'}
+  else if(r.diff>0)st=r.diff+'箇所 先行';else if(!r.diff)st='順調';
+  else{st=-r.diff+'箇所 遅れ';c=-r.diff>=big?'bad':'warn'}
+  if(now>=S.brk&&now<S.brk+S.len)st='☕ 休憩中（'+hm(S.brk+S.len)+'まで）　'+st;
+  if(r.fin!=null){const g=Math.round(r.fin-S.end);if(g)sub+=`（${Math.abs(g)}分${g>0?'超過':'早い'}）`}}
+ $('finSub').textContent=sub;$('status').textContent=st;$('status').style.color=`var(--${c})`;
+ $('ring').style.setProperty('--p',r.pct);$('ring').style.setProperty('--c',`var(--${c})`)}
+function openSet(){
+ const d=new Date(),t=m=>{const x=((m%1440)+1440)%1440;return String(x/60|0).padStart(2,'0')+':'+String(x%60).padStart(2,'0')};
+ $('sDate').value=new Date((S?S.base:Date.now())-(S?0:new Date().getTimezoneOffset()*60000))[S?'toLocaleDateString':'toISOString']('sv-SE').slice(0,10);
+ $('sName').value=S?S.name:'';$('sTotal').value=S?S.total:'';
+ $('sStart').value=S?t(S.start):t(d.getHours()*60+d.getMinutes());
+ $('sEnd').value=S?t(S.end):'18:00';$('sBreak').value=S?t(S.brk):'12:00';$('sLen').value=S?S.len:60;
+ $('sFrom').value=$('sTo').value=$('err').textContent='';$('set').showModal()}
+$('save').onclick=()=>{
+ const m=id=>{const [h,i]=$(id).value.split(':').map(Number);return h*60+i},num=id=>Number($(id).value.normalize('NFKC').trim()||NaN);
+ const total=num('sTotal'),len=num('sLen')||0,start=m('sStart');let end=m('sEnd'),brk=len?m('sBreak'):start;
+ const err=x=>$('err').textContent=x;
+ if(!Number.isInteger(total)||total<1||total>999)return err('総施工箇所数は1〜999で入力してください');
+ if([start,end,brk].some(isNaN))return err('時刻を入力してください');
+ const night=end<=start;if(night){end+=1440;if(brk<start)brk+=1440}
+ const s={start,end,brk,len,total};
+ if(len<0||worked(s,end)<=0)return err('時刻と休憩時間を確認してください');
+ const a=$('sFrom').value?num('sFrom'):0,b=$('sTo').value?num('sTo'):0;
+ if((a||b)&&!(Number.isInteger(a)&&Number.isInteger(b)&&a>=1&&b>=a&&b<=total))return err('まとめて完了の番号を確認してください');
+ const day=new Date($('sDate').value+'T00:00');
+ if(isNaN(day))return err('作業日を入力してください');
+ const go=()=>{
+  const done=S?S.done:{};for(const k in done)if(+k>total)delete done[k];
+  if(a)for(let n=a;n<=b;n++)done[n]=done[n]||Date.now();
+  S={...s,name:$('sName').value.trim(),base:day.getTime(),done,rec:S&&S.rec};$('set').close();changed()};
+ const lost=S?Object.keys(S.done).filter(k=>+k>total):[];
+ lost.length?ask('完了済みの番号が削除されます：\n'+lost.join('、')+'\nよろしいですか？',go):go()};
+$('openSet').onclick=openSet;$('cancel').onclick=()=>$('set').close();
+const submit=()=>{const v=$('num').value.normalize('NFKC').trim();if(v){complete(Number(v));$('num').value=''}else $('num').focus()};
+$('add').onpointerdown=e=>e.preventDefault();$('add').onclick=submit;
+$('num').onkeydown=e=>{if(e.key==='Enter')submit()};
+$('undo').onclick=()=>{const k=S&&Object.keys(S.done).sort((a,b)=>S.done[b]-S.done[a]||b-a)[0];k?remove(+k):toast('戻せる番号はありません')};
+$('grid').onclick=e=>{const b=e.target.closest('button');if(!b)return;const n=+b.dataset.n;S.done[n]?ask(n+'番を未施工に戻しますか？',()=>remove(n)):complete(n)};
+$('tabs').onclick=e=>{if(e.target.dataset.f){filter=e.target.dataset.f;grid()}};
+$('copy').onclick=()=>{if(!S)return openSet();const a=[];for(let n=1;n<=S.total;n++)if(!S.done[n])a.push(n);
+ if(!a.length)return toast('未施工はありません');
+ const text=(S.name?S.name+' ':'')+`未施工 ${a.length}箇所：`+a.join(', ');
+ const fail=()=>ask('長押しでコピーしてください',null,text);
+ navigator.clipboard?navigator.clipboard.writeText(text).then(()=>toast('コピーしました'),fail):fail()};
+$('reset').onclick=()=>ask('現在の現場の記録をすべて消して、新しい現場を始めますか？',()=>{S=null;try{localStorage.removeItem(KEY);warn('')}catch(e){warn('⚠️ 保存データを消去できません')}stamp();grid();tick();openSet()});
+if(window.visualViewport){const fit=()=>$('bar').style.bottom=Math.max(0,innerHeight-visualViewport.height-visualViewport.offsetTop)+'px';visualViewport.onresize=visualViewport.onscroll=fit}
+setInterval(tick,1000);document.onvisibilitychange=tick;
+$('backup').onclick=()=>{if(!S)return toast('保存するデータがありません');const j=JSON.stringify(S);
+ const show=()=>ask('全文をコピーして、メモに貼り付けて保管してください',null,j);
+ if(navigator.share)navigator.share({text:j}).catch(e=>{if(e.name!=='AbortError')show()});else show()};
+$('restore').onclick=()=>ask('バックアップの文字を貼り付けてOKを押してください',()=>{
+ let o;try{o=JSON.parse($('text').value)}catch(e){}
+ if(!valid(o))return toast('バックアップを読み取れません');
+ setTimeout(()=>ask('現在のデータを上書きします。よろしいですか？',()=>{S=o;changed();toast('バックアップから復元しました')}))},'',true);
+S=load();grid();tick();
+if(S){stamp();toast('前回の作業状況を復元しました')}
+window.onstorage=e=>{if(e.key===KEY){S=load();grid();tick();stamp()}};
+const home=navigator.standalone||matchMedia('(display-mode:standalone)').matches;
+$('hint').hidden=home||!/iPhone|iPad/.test(navigator.userAgent);
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+if('serviceWorker' in navigator&&isSecureContext)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
